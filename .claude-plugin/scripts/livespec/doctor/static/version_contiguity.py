@@ -31,6 +31,7 @@ from pathlib import Path
 from returns.io import IOResult, IOSuccess
 
 from livespec.context import DoctorContext
+from livespec.doctor.static.version_directories_complete import PRUNED_MARKER_FILENAME
 from livespec.errors import LivespecError
 from livespec.io import fs
 from livespec.schemas.dataclasses.finding import Finding
@@ -83,6 +84,24 @@ def _gap_finding(*, ctx: DoctorContext, missing: int) -> Finding:
     )
 
 
+def _pruned_floor(*, version_paths: list[Path]) -> int:
+    """Return the first version the contiguity sequence must start at.
+
+    The oldest `vNNN/` directory carrying a `PRUNED_HISTORY.json`
+    marker covers every older version (prune-history replaced them),
+    so contiguity is required only from that version onward. With no
+    marker present the floor is 1 (the sequence MUST start at v001).
+    """
+    floors: list[int] = []
+    for path in version_paths:
+        match = _VERSION_DIR_PATTERN.match(path.name)
+        if match is None or not path.is_dir():
+            continue
+        if (path / PRUNED_MARKER_FILENAME).is_file():
+            floors.append(int(match.group(1)))
+    return min(floors) if floors else 1
+
+
 def _select_version_numbers(*, version_paths: list[Path]) -> list[int]:
     """Extract the integer NNN from each `vNNN`-named directory in `version_paths`.
 
@@ -103,10 +122,11 @@ def _select_version_numbers(*, version_paths: list[Path]) -> list[int]:
     return sorted(numbers)
 
 
-def _first_missing_version(*, numbers: list[int]) -> int | None:
-    """Return the first version absent from a contiguous-from-1 sequence.
+def _first_missing_version(*, numbers: list[int], floor: int = 1) -> int | None:
+    """Return the first version absent from a contiguous-from-`floor` sequence.
 
-    The expected sequence is `1, 2, ... max(numbers)`. Returns the
+    The expected sequence is `floor, floor+1, ... max(numbers)`
+    (`floor` is 1 unless a pruned marker raises it). Returns the
     first integer in that range not present in `numbers`, or `None`
     when the sequence is contiguous starting at 1. An empty
     `numbers` (a freshly seeded project with no `vNNN/` snapshots
@@ -115,7 +135,7 @@ def _first_missing_version(*, numbers: list[int]) -> int | None:
     if not numbers:
         return None
     present = set(numbers)
-    for expected in range(1, max(numbers) + 1):
+    for expected in range(floor, max(numbers) + 1):
         if expected not in present:
             return expected
     return None
@@ -135,7 +155,8 @@ def _evaluate(
     empty or contiguous sequence yields the pass-Finding.
     """
     numbers = _select_version_numbers(version_paths=version_paths)
-    missing = _first_missing_version(numbers=numbers)
+    floor = _pruned_floor(version_paths=version_paths)
+    missing = _first_missing_version(numbers=numbers, floor=floor)
     if missing is None:
         return IOSuccess(_pass_finding(ctx=ctx))
     return IOSuccess(_gap_finding(ctx=ctx, missing=missing))
