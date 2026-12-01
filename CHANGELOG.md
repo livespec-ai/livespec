@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.1](https://github.com/livespec-ai/livespec/compare/v0.50.0...v0.50.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **doctor:** version-contiguity honours the PRUNED_HISTORY.json marker (livespec-retuco) ([503ea41](https://github.com/livespec-ai/livespec/commit/503ea41a1936a68725d1a5f78d20473af547719b))
+
 ## [0.50.0](https://github.com/livespec-ai/livespec/compare/v0.49.2...v0.50.0) (2026-11-17)
 
 
