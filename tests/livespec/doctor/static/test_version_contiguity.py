@@ -162,3 +162,60 @@ def test_version_contiguity_run_returns_fail_for_missing_v001(
         spec_root=str(ctx.spec_root),
     )
     assert version_contiguity.run(ctx=ctx) == IOSuccess(expected)
+
+
+def _seed_pruned_history(*, tmp_path: Path, versions: tuple[int, ...]) -> DoctorContext:
+    """Seed a history whose oldest listed version carries a PRUNED_HISTORY.json marker.
+
+    The oldest version directory holds only the marker (as prune-history
+    writes it); every later version is a plain directory.
+    """
+    entries = tuple(f"v{number:03d}" for number in versions)
+    ctx = _seed_history(tmp_path=tmp_path, entries=entries)
+    oldest = ctx.spec_root / "history" / entries[0]
+    (oldest / "PRUNED_HISTORY.json").write_text(
+        f'{{"pruned_range": [1, {versions[0]}]}}\n',
+        encoding="utf-8",
+    )
+    return ctx
+
+
+def test_version_contiguity_run_passes_for_pruned_history_starting_at_marker(
+    *,
+    tmp_path: Path,
+) -> None:
+    """A sequence starting at the PRUNED_HISTORY.json-bearing version passes.
+
+    `history/v103/` holds the marker, followed by v104..v106: the
+    marker covers v001..v103 so contiguity is required only from v103.
+    """
+    ctx = _seed_pruned_history(tmp_path=tmp_path, versions=(103, 104, 105, 106))
+    expected = Finding(
+        check_id="doctor-version-contiguity",
+        status="pass",
+        message="history/vNNN/ numbers form a contiguous sequence starting at v001",
+        path=None,
+        line=None,
+        spec_root=str(ctx.spec_root),
+    )
+    assert version_contiguity.run(ctx=ctx) == IOSuccess(expected)
+
+
+def test_version_contiguity_run_fails_for_gap_after_pruned_marker(
+    *,
+    tmp_path: Path,
+) -> None:
+    """A gap after the marker version still fails, naming the missing version."""
+    ctx = _seed_pruned_history(tmp_path=tmp_path, versions=(103, 104, 106))
+    expected = Finding(
+        check_id="doctor-version-contiguity",
+        status="fail",
+        message=(
+            "history/vNNN/ numbers are not contiguous: v105 is missing; "
+            "the sequence MUST start at v001 with no gaps"
+        ),
+        path=None,
+        line=None,
+        spec_root=str(ctx.spec_root),
+    )
+    assert version_contiguity.run(ctx=ctx) == IOSuccess(expected)
